@@ -71,6 +71,8 @@ CANCEL_CUTOFF_HOURS: int = 2
 # In-memory e-mail log – replace with SMTP / SendGrid / SES in production
 _EMAIL_LOG: list[dict] = []
 
+SCHOOL_OPEN_TIME  = time(8, 0)
+SCHOOL_CLOSE_TIME = time(21, 20)
 
 # ══════════════════════════════════════════════════════════════════════════════
 # §2  Database
@@ -132,7 +134,7 @@ def _mock_send_email(to: str, subject: str, body: str) -> None:
         "to":      to,
         "subject": subject,
         "body":    body,
-        "sent_at": datetime.utcnow().isoformat(),
+        "sent_at": datetime.now().isoformat(),
     }
     _EMAIL_LOG.append(entry)
     print(f"[MOCK EMAIL] ▶ {to!r}  |  {subject!r}")
@@ -543,15 +545,24 @@ def create_overtime_lesson(
             detail="Active Professor not found for the given professor_id",
         )
 
-    # Validate time window
+    # Validate time window and school operating hours
+    if payload.start_time < SCHOOL_OPEN_TIME or payload.end_time > SCHOOL_CLOSE_TIME:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"Horário inválido. As aulas extras devem ser agendadas dentro do "
+                f"período de funcionamento da escola ({SCHOOL_OPEN_TIME.strftime('%H:%M')} "
+                f"às {SCHOOL_CLOSE_TIME.strftime('%H:%M')})."
+            ),
+        )
     start_dt = datetime.combine(payload.date, payload.start_time)
     end_dt   = datetime.combine(payload.date, payload.end_time)
     if end_dt <= start_dt:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="end_time must be strictly after start_time",
+            detail="O horário de término deve ser estritamente após o horário de início.",
         )
-
+    
     lesson = OvertimeLesson(
         professor_id     = payload.professor_id,
         type             = payload.type,
@@ -671,8 +682,8 @@ def cancel_overtime_lesson(
         raise HTTPException(status_code=409, detail="Lesson is already canceled")
 
     lesson_start_dt: datetime = datetime.combine(lesson.date, lesson.start_time)
-    now:             datetime = datetime.utcnow()
-
+    now:             datetime = datetime.now()
+    
     # ── Enforce 2-hour rule for Secretaries ─────────────────────────────────
     if current_user.role == UserRole.SECRETARY:
         cutoff = lesson_start_dt - timedelta(hours=CANCEL_CUTOFF_HOURS)
@@ -809,13 +820,42 @@ def mark_notifications_as_read(
 @asynccontextmanager
 async def _lifespan(application: FastAPI):
     """
-    Create all tables on startup via SQLAlchemy's DDL emitter.
-    For production, use Alembic migrations instead of `create_all`.
+    Lifespan event handler for application startup and teardown.
+    Garante a criação das tabelas e injeta o Dono do Sistema se o banco estiver vazio.
     """
+    # 1. Cria as tabelas no banco de dados se não existirem
     Base.metadata.create_all(bind=engine)
+    # 2. Abre uma sessão rápida para verificar e criar o usuário administrador (Dono)
+    db: Session = sessionmaker(autocommit=False, autoflush=False, bind=engine)()
+    try:
+        from models import User, UserRole, UserStatus
+        admin_exists = db.query(User).filter(User.role == UserRole.COORDINATOR).first()
+        if not admin_exists:
+            print("[SEED] Nenhum coordenador encontrado. Criando usuário do Dono...")
+            meu_cpf = "123.456.789-09"        
+            minha_senha = "S3nh@m3str@ç"  
+            senha_criptografada = hash_password(minha_senha)
+            dono_user = User(
+                name           = "Samuel Campos Salema",
+                cpf            = meu_cpf,
+                birth_date     = date(2005, 9, 30), # Ano, Mês, Dia de nascimento
+                email          = "samuelcamposprof@gmail.com",
+                phone          = "31998093537",
+                # CORREÇÃO 2: O nome correto do atributo do modelo é password_hash
+                password_hash  = senha_criptografada,
+                role           = UserRole.COORDINATOR, # Define como Dono/Coordenador
+                status         = UserStatus.ACTIVE
+            )
+            db.add(dono_user)
+            db.commit()
+            print(f"[SEED] Usuário Dono criado com sucesso! CPF: {meu_cpf}")
+    except Exception as e:
+        print(f"[SEED] Erro ao criar usuário padrão: {e}")
+        db.rollback()
+    finally:
+        db.close()
     yield
     # Optional teardown logic goes here (e.g. close connection pools)
-
 
 def create_app() -> FastAPI:
     application = FastAPI(
@@ -845,7 +885,7 @@ def create_app() -> FastAPI:
     # ── Health check ──────────────────────────────────────────────────────────
     @application.get("/health", tags=["Health"], summary="Liveness probe")
     def health_check():
-        return {"status": "ok", "timestamp": datetime.utcnow().isoformat()}
+        return {"status": "ok", "timestamp": datetime.now().isoformat()}
 
     return application
 

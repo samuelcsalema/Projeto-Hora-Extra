@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel do Coordenador</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen flex flex-col font-sans">
+    
+    <header class="bg-gray-900 border-b border-gray-800 px-6 py-4 flex items-center justify-between">
+        <div class="flex items-center space-x-4">
+            <h1 class="text-xl font-bold text-white">Painel Master Coordenador</h1>
+            <span id="userName" class="text-sm text-gray-400 bg-gray-800 px-3 py-1 rounded-full">Carregando...</span>
+        </div>
+        <button onclick="logout()" class="px-4 py-2 bg-red-950 hover:bg-red-900 border border-red-800 text-red-200 text-sm font-medium rounded-xl transition cursor-pointer">Sair</button>
+    </header>
+
+    <main class="p-6 max-w-7xl mx-auto w-full space-y-8">
+        
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="bg-gray-900 border border-gray-800 p-6 rounded-2xl shadow-xs">
+                <h2 class="text-lg font-semibold text-white mb-4">Adicionar Novo Funcionário/Prof</h2>
+                <form id="userForm" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-medium text-gray-400 mb-1">Nome Completo</label>
+                        <input type="text" id="uName" required placeholder="Nome do colaborador" class="w-full px-3 py-2 bg-gray-950 border border-gray-800 text-white rounded-xl text-sm focus:outline-hidden focus:border-blue-500">
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-gray-400 mb-1">CPF</label>
+                            <input type="text" id="uCpf" required placeholder="000.000.000-00" class="w-full px-3 py-2 bg-gray-950 border border-gray-800 text-white rounded-xl text-sm focus:outline-hidden focus:border-blue-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-gray-400 mb-1">Data Nasc.</label>
+                            <input type="date" id="uBirth" required class="w-full px-3 py-2 bg-gray-950 border border-gray-800 text-white rounded-xl text-sm focus:outline-hidden focus:border-blue-500">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-gray-400 mb-1">E-mail</label>
+                        <input type="email" id="uEmail" required placeholder="email@escola.com" class="w-full px-3 py-2 bg-gray-950 border border-gray-800 text-white rounded-xl text-sm focus:outline-hidden focus:border-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-gray-400 mb-1">Cargo (Permissões)</label>
+                        <select id="uRole" required class="w-full px-3 py-2 bg-gray-950 border border-gray-800 text-white rounded-xl text-sm focus:outline-hidden focus:border-blue-500">
+                            <option value="Professor">Professor</option>
+                            <option value="Secretary">Secretaria</option>
+                            <option value="Coordinator">Coordenador / Dono</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-xl text-sm transition shadow-lg shadow-emerald-600/10 cursor-pointer">Cadastrar Usuário</button>
+                </form>
+            </div>
+
+            <div class="lg:col-span-2 bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden shadow-xs flex flex-col">
+                <div class="p-5 border-b border-gray-800">
+                    <h2 class="text-lg font-semibold text-white">Quadro de Funcionários Cadastrados</h2>
+                </div>
+                <div class="overflow-x-auto flex-1">
+                    <table class="w-full text-left border-collapse text-sm">
+                        <thead>
+                            <tr class="bg-gray-950 text-gray-400 uppercase text-xs tracking-wider border-b border-gray-800">
+                                <th class="p-4">Nome</th>
+                                <th class="p-4">CPF / Cargo</th>
+                                <th class="p-4">Status</th>
+                                <th class="p-4">Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody id="userTable" class="divide-y divide-gray-800">
+                            <tr>
+                                <td colspan="4" class="p-8 text-center text-gray-500">Carregando lista de funcionários...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const API_URL = "http://localhost:8000";
+        const token = localStorage.getItem('access_token');
+        if (!token) logout();
+
+        function logout() {
+            localStorage.clear();
+            window.location.href = 'login.html';
+        }
+
+        // Máscara CPF automática
+        document.getElementById('uCpf').addEventListener('input', (e) => {
+            let v = e.target.value.replace(/\D/g, "").slice(0, 11);
+            if (v.length > 9) v = v.replace(/^(\d{3})(\d{3})(\d{3})(\d{1,2})$/, "$1.$2.$3-$4");
+            else if (v.length > 6) v = v.replace(/^(\d{3})(\d{3})(\d{1,3})$/, "$1.$2.$3");
+            else if (v.length > 3) v = v.replace(/^(\d{3})(\d{1,3})$/, "$1.$2");
+            e.target.value = v;
+        });
+
+        async function init() {
+            try {
+                const pRes = await fetch(`${API_URL}/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } });
+                const user = await pRes.json();
+                document.getElementById('userName').innerText = user.name;
+
+                loadUsers();
+            } catch (err) { logout(); }
+        }
+
+        async function loadUsers() {
+            const res = await fetch(`${API_URL}/auth/users`, { headers: { 'Authorization': `Bearer ${token}` } });
+            const users = await res.json();
+            const table = document.getElementById('userTable');
+
+            table.innerHTML = users.map(u => `
+                <tr class="${u.status === 'Inactive' ? 'opacity-40 bg-gray-950' : ''}">
+                    <td class="p-4 font-medium text-white">${u.name}</td>
+                    <td class="p-4 text-xs text-gray-400">${u.cpf}<br><span class="text-blue-400 font-semibold">${u.role}</span></td>
+                    <td class="p-4">
+                        <span class="px-2 py-0.5 text-xs rounded-md ${u.status === 'Active' ? 'bg-emerald-950 text-emerald-300' : 'bg-red-950 text-red-300'}">${u.status}</span>
+                    </td>
+                    <td class="p-4">
+                        <button onclick="toggleUserStatus(${u.id}, '${u.status}')" class="px-2 py-1 text-xs font-medium rounded-lg border border-gray-700 hover:bg-gray-800 transition cursor-pointer">
+                            ${u.status === 'Active' ? 'Bloquear' : 'Ativar'}
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        document.getElementById('userForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                name: document.getElementById('uName').value,
+                cpf: document.getElementById('uCpf').value,
+                birth_date: document.getElementById('uBirth').value,
+                email: document.getElementById('uEmail').value,
+                role: document.getElementById('uRole').value
+            };
+
+            const res = await fetch(`${API_URL}/auth/users`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify(payload)
+            });
+
+            if(res.ok) {
+                document.getElementById('userForm').reset();
+                loadUsers();
+            } else {
+                const data = await res.json();
+                alert(data.detail || "Erro ao cadastrar funcionário.");
+            }
+        });
+
+        async function toggleUserStatus(id, currentStatus) {
+            const nextStatus = currentStatus === 'Active' ? 'Inactive' : 'Active';
+            await fetch(`${API_URL}/auth/users/${id}/status`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify({ status: nextStatus })
+            });
+            loadUsers();
+        }
+
+        init();
+    </script>
+</body>
+</html>

@@ -162,7 +162,7 @@ class OvertimeLesson(Base):
         default=LessonStatus.ACTIVE,
     )
     created_by  = Column(Integer, ForeignKey("users.id"), nullable=False)
-    created_at  = Column(DateTime, nullable=False, default=datetime.utcnow)
+    created_at  = Column(DateTime, nullable=False, default=datetime.now)
 
     # ── Relationships ──────────────────────────────────────────────────────────
 
@@ -205,7 +205,7 @@ class InAppNotification(Base):
     user_id    = Column(Integer, ForeignKey("users.id"), nullable=False)
     message    = Column(Text, nullable=False)
     is_read    = Column(Boolean, nullable=False, default=False)
-    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    created_at = Column(DateTime, nullable=False, default=datetime.now)
 
     # ── Relationship ───────────────────────────────────────────────────────────
 

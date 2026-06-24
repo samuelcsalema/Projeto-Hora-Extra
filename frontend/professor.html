@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel do Professor</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen flex flex-col font-sans">
+    <header class="bg-gray-900 border-b border-gray-800 px-6 py-4 flex items-center justify-between">
+        <div class="flex items-center space-x-4">
+            <h1 class="text-xl font-bold text-white">Área do Professor</h1>
+            <span id="userName" class="text-sm text-gray-400 bg-gray-800 px-3 py-1 rounded-full">Carregando...</span>
+        </div>
+        <div class="flex items-center space-x-4">
+            <div class="relative">
+                <button id="notiBtn" class="bg-gray-800 p-2 rounded-xl relative hover:bg-gray-700 transition cursor-pointer">
+                    🔔 <span id="notiCount" class="absolute -top-1 -right-1 bg-red-600 text-xs px-1.5 rounded-full hidden">0</span>
+                </button>
+                <div id="notiDropdown" class="hidden absolute right-0 mt-2 w-80 bg-gray-900 border border-gray-800 rounded-xl shadow-xl p-4 z-50">
+                    <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Avisos Não Lidos</h3>
+                    <div id="notiList" class="space-y-2 max-h-60 overflow-y-auto text-sm"></div>
+                </div>
+            </div>
+            <button onclick="logout()" class="px-4 py-2 bg-red-950 hover:bg-red-900 border border-red-800 text-red-200 text-sm font-medium rounded-xl transition cursor-pointer">Sair</button>
+        </div>
+    </header>
+
+    <div class="flex flex-1">
+        <aside class="w-64 bg-gray-900/50 border-r border-gray-800 p-4 hidden md:block">
+            <nav class="space-y-1">
+                <button class="w-full text-left px-3 py-2 rounded-xl bg-blue-600 text-white font-medium text-sm cursor-pointer">Todos os Períodos</button>
+                <button class="w-full text-left px-3 py-2 rounded-xl text-gray-400 hover:bg-gray-800 hover:text-white text-sm transition cursor-pointer">Maio</button>
+                <button class="w-full text-left px-3 py-2 rounded-xl text-gray-400 hover:bg-gray-800 hover:text-white text-sm transition cursor-pointer">Junho</button>
+                <button class="w-full text-left px-3 py-2 rounded-xl text-gray-400 hover:bg-gray-800 hover:text-white text-sm transition cursor-pointer">Julho</button>
+            </nav>
+        </aside>
+
+        <main class="flex-1 p-6 space-y-6">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="bg-gray-900 border border-gray-800 p-6 rounded-2xl shadow-xs">
+                    <h3 class="text-sm font-medium text-gray-400">Aulas VIP</h3>
+                    <p id="hoursVip" class="text-3xl font-bold text-white mt-2">0.0h</p>
+                </div>
+                <div class="bg-gray-900 border border-gray-800 p-6 rounded-2xl shadow-xs">
+                    <h3 class="text-sm font-medium text-gray-400">Aulas de Suporte</h3>
+                    <p id="hoursSupport" class="text-3xl font-bold text-white mt-2">0.0h</p>
+                </div>
+                <div class="bg-gray-900 border border-gray-800 p-6 rounded-2xl shadow-xs">
+                    <h3 class="text-sm font-medium text-gray-400">Substituições</h3>
+                    <p id="hoursSub" class="text-3xl font-bold text-white mt-2">0.0h</p>
+                </div>
+            </div>
+
+            <div class="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden shadow-xs">
+                <div class="p-5 border-b border-gray-800 flex items-center justify-between flex-wrap gap-4">
+                    <h2 class="text-lg font-semibold text-white">Extrato de Aulas Extras</h2>
+                    <button onclick="downloadCSV()" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-white text-sm font-medium rounded-xl border border-gray-700 transition cursor-pointer">📥 Baixar Relatório (CSV)</button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-sm">
+                        <thead>
+                            <tr class="bg-gray-950 text-gray-400 uppercase text-xs tracking-wider border-b border-gray-800">
+                                <th class="p-4">Data</th>
+                                <th class="p-4">Tipo</th>
+                                <th class="p-4">Turma / Aluno</th>
+                                <th class="p-4">Início</th>
+                                <th class="p-4">Término</th>
+                                <th class="p-4">Total Horas</th>
+                                <th class="p-4">Descrição</th>
+                            </tr>
+                        </thead>
+                        <tbody id="lessonsTable" class="divide-y divide-gray-800">
+                            <tr>
+                                <td colspan="7" class="p-8 text-center text-gray-500">Nenhuma aula encontrada.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const API_URL = "http://localhost:8000";
+        const token = localStorage.getItem('access_token');
+        let allLessons = [];
+
+        if (!token) logout();
+
+        function logout() {
+            localStorage.clear();
+            window.location.href = 'login.html';
+        }
+
+        // Toggle do Dropdown de Notificações
+        document.getElementById('notiBtn').addEventListener('click', () => {
+            document.getElementById('notiDropdown').classList.toggle('hidden');
+        });
+
+        async function init() {
+            try {
+                // 1. Perfil
+                const pRes = await fetch(`${API_URL}/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } });
+                if(!pRes.ok) throw new Error();
+                const user = await pRes.json();
+                document.getElementById('userName').innerText = user.name;
+
+                // 2. Notificações unread
+                const nRes = await fetch(`${API_URL}/notifications/me?unread_only=true`, { headers: { 'Authorization': `Bearer ${token}` } });
+                const notifications = await nRes.json();
+                if(notifications.length > 0) {
+                    const badge = document.getElementById('notiCount');
+                    badge.innerText = notifications.length;
+                    badge.classList.remove('hidden');
+                    document.getElementById('notiList').innerHTML = notifications.map(n => `
+                        <div class="p-2 bg-gray-950 rounded-lg border border-gray-850 flex flex-col gap-1">
+                            <p class="text-xs text-gray-300">${n.message}</p>
+                            <button onclick="markRead(${n.id})" class="text-[11px] text-blue-400 text-left hover:underline">Marcar como lida</button>
+                        </div>
+                    `).join('');
+                } else {
+                    document.getElementById('notiList').innerHTML = '<p class="text-xs text-gray-500 text-center">Nenhum aviso novo.</p>';
+                }
+
+                // 3. Aulas
+                const lRes = await fetch(`${API_URL}/overtime/`, { headers: { 'Authorization': `Bearer ${token}` } });
+                allLessons = await lRes.json();
+                renderDashboard();
+
+            } catch (err) {
+                logout();
+            }
+        }
+
+        async function markRead(id) {
+            await fetch(`${API_URL}/notifications/mark-read`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify({ notification_ids: [id] })
+            });
+            init();
+        }
+
+        function renderDashboard() {
+            const table = document.getElementById('lessonsTable');
+            if (allLessons.length === 0) {
+                table.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-gray-500">Nenhuma aula encontrada.</td></tr>`;
+                return;
+            }
+
+            let vip = 0, support = 0, sub = 0;
+            table.innerHTML = allLessons.map(l => {
+                // Soma apenas se estiver Active
+                if(l.status === 'Active') {
+                    if(l.type === 'VIP') vip += l.total_hours;
+                    if(l.type === 'Support') support += l.total_hours;
+                    if(l.type === 'Substitution') sub += l.total_hours;
+                }
+
+                return `
+                    <tr class="${l.status === 'Canceled' ? 'opacity-40 line-through bg-red-950/5' : ''}">
+                        <td class="p-4 font-medium text-white">${l.date}</td>
+                        <td class="p-4"><span class="px-2 py-1 text-xs rounded-md ${l.type === 'VIP' ? 'bg-purple-950 text-purple-300' : l.type === 'Support' ? 'bg-amber-950 text-amber-300' : 'bg-emerald-950 text-emerald-300'}">${l.type}</span></td>
+                        <td class="p-4 text-gray-300">${l.student_or_class}</td>
+                        <td class="p-4 text-gray-400">${l.start_time}</td>
+                        <td class="p-4 text-gray-400">${l.end_time}</td>
+                        <td class="p-4 font-semibold text-white">${l.total_hours}h</td>
+                        <td class="p-4 text-gray-400 text-xs max-w-xs truncate">${l.description || '-'}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            document.getElementById('hoursVip').innerText = `${vip.toFixed(1)}h`;
+            document.getElementById('hoursSupport').innerText = `${support.toFixed(1)}h`;
+            document.getElementById('hoursSub').innerText = `${sub.toFixed(1)}h`;
+        }
+
+        function downloadCSV() {
+            if(!allLessons.length) return alert('Sem dados para exportar.');
+            let csv = 'Data,Tipo,Aluno_Turma,Inicio,Termino,Horas,Status\n';
+            allLessons.forEach(l => {
+                csv += `${l.date},${l.type},"${l.student_or_class}",${l.start_time},${l.end_time},${l.total_hours},${l.status}\n`;
+            });
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.setAttribute('download', 'relatorio_horas_extras.csv');
+            link.click();
+        }
+
+        init();
+    </script>
+</body>
+</html>
